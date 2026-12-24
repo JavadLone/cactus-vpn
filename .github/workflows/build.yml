@@ -18,10 +18,10 @@ jobs:
           repository: 2dust/v2rayNG
           path: src
           fetch-depth: 0
-      - name: Latest release tag
+      - name: Pin version 2.4.7
         working-directory: src
         run: |
-          git checkout "$(git tag --sort=-v:refname | grep -E '^[0-9]' | head -1)"
+          git checkout 2.4.7
           git submodule update --init --recursive
           git describe --tags
       - uses: actions/setup-java@v4
@@ -52,6 +52,10 @@ jobs:
           assert n, 'launcher icon not found'
           m.write_text(t)
           PY
+
+      - name: Cactus look
+        working-directory: src/V2rayNG
+        run: python3 ../../kit/patch.py
 
       - name: Native libraries and rule files
         working-directory: src
