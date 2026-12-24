@@ -1,0 +1,95 @@
+name: Build Cactus VPN
+on:
+  workflow_dispatch:
+
+env:
+  APP_NAME: "Cactus VPN"
+  PACKAGE: "space.cactus.vpn"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: kit
+      - uses: actions/checkout@v4
+        with:
+          repository: MatsuriDayo/NekoBoxForAndroid
+          path: src
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: false
+
+      - name: Branding
+        working-directory: src
+        run: |
+          python3 - <<'PY'
+          import os, re, pathlib, shutil
+          name, pkg = os.environ['APP_NAME'], os.environ['PACKAGE']
+          p = pathlib.Path('nb4a.properties')
+          p.write_text(re.sub(r'(?m)^PACKAGE_NAME=.*$', 'PACKAGE_NAME=' + pkg, p.read_text()))
+          count = 0
+          for f in pathlib.Path('app/src').glob('*/res/values*/*.xml'):
+              t = f.read_text(encoding='utf-8')
+              t, n = re.subn(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', lambda m: m[1] + name + m[2], t)
+              if n:
+                  f.write_text(t, encoding='utf-8'); count += n
+          assert count, 'app_name not found'
+          d = pathlib.Path('app/src/main/res/drawable-nodpi'); d.mkdir(parents=True, exist_ok=True)
+          shutil.copy('../kit/icon.png', d / 'cactus_icon.png')
+          m = pathlib.Path('app/src/main/AndroidManifest.xml')
+          t, n = re.subn(r'android:(icon|roundIcon)="@[^"]*ic_launcher[^"]*"', r'android:\1="@drawable/cactus_icon"', m.read_text())
+          assert n, 'launcher icon not found'
+          m.write_text(t)
+          PY
+
+      - name: Build core
+        working-directory: src
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;25.0.8775105" > /dev/null
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/25.0.8775105"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          bash buildScript/lib/assets.sh
+          ./run lib core
+
+      - name: Build APK
+        working-directory: src
+        run: ./gradlew app:assembleOssRelease
+
+      - name: Sign
+        env:
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          [ ${#KEY_PASS} -ge 12 ] || { echo "Add secret KEY_PASS (12+ characters)"; exit 1; }
+          mkdir out key
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > ks.p12
+          else
+            keytool -genkeypair -keystore ks.p12 -storetype PKCS12 -alias app -keyalg RSA -keysize 4096 -validity 10000 -storepass:env KEY_PASS -dname "CN=$APP_NAME"
+            base64 -w0 ks.p12 > key/KEYSTORE_B64.txt
+          fi
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for apk in $(find src/app/build/outputs/apk -name '*.apk'); do
+            o=out/CactusVPN-$(basename "$apk" | grep -oE 'arm64-v8a|armeabi-v7a|x86_64|x86' || echo universal).apk
+            "$BT/zipalign" -f -p 4 "$apk" "$o"
+            "$BT/apksigner" sign --ks ks.p12 --ks-pass env:KEY_PASS "$o"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CactusVPN-apk
+          path: out/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keystore-backup
+          path: key/*
+          if-no-files-found: ignore
+          retention-days: 3
