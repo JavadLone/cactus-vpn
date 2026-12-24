@@ -4,7 +4,7 @@ on:
 
 env:
   APP_NAME: "Cactus VPN"
-  PACKAGE: "space.cactus.vpn"
+  PACKAGE: "space.cactus.ray"
 
 jobs:
   build:
@@ -15,53 +15,63 @@ jobs:
           path: kit
       - uses: actions/checkout@v4
         with:
-          repository: MatsuriDayo/NekoBoxForAndroid
+          repository: 2dust/v2rayNG
           path: src
           fetch-depth: 0
+      - name: Latest release tag
+        working-directory: src
+        run: |
+          git checkout "$(git tag --sort=-v:refname | grep -E '^[0-9]' | head -1)"
+          git submodule update --init --recursive
+          git describe --tags
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.25"
-          cache: false
+          java-version: 21
 
       - name: Branding
-        working-directory: src
+        working-directory: src/V2rayNG
         run: |
           python3 - <<'PY'
           import os, re, pathlib, shutil
           name, pkg = os.environ['APP_NAME'], os.environ['PACKAGE']
-          p = pathlib.Path('nb4a.properties')
-          p.write_text(re.sub(r'(?m)^PACKAGE_NAME=.*$', 'PACKAGE_NAME=' + pkg, p.read_text()))
+          g = pathlib.Path('app/build.gradle.kts')
+          t, n = re.subn(r'applicationId\s*=\s*"com\.v2ray\.ang"', 'applicationId = "%s"' % pkg, g.read_text())
+          assert n, 'applicationId not found'
+          g.write_text(t)
           count = 0
-          for f in pathlib.Path('app/src').glob('*/res/values*/*.xml'):
-              t = f.read_text(encoding='utf-8')
-              t, n = re.subn(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', lambda m: m[1] + name + m[2], t)
+          for f in pathlib.Path('app/src/main/res').glob('values*/*.xml'):
+              t, n = re.subn(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', lambda m: m[1] + name + m[2], f.read_text(encoding='utf-8'))
               if n:
                   f.write_text(t, encoding='utf-8'); count += n
           assert count, 'app_name not found'
           d = pathlib.Path('app/src/main/res/drawable-nodpi'); d.mkdir(parents=True, exist_ok=True)
-          shutil.copy('../kit/icon.png', d / 'cactus_icon.png')
+          shutil.copy('../../kit/icon.png', d / 'cactus_icon.png')
           m = pathlib.Path('app/src/main/AndroidManifest.xml')
           t, n = re.subn(r'android:(icon|roundIcon)="@[^"]*ic_launcher[^"]*"', r'android:\1="@drawable/cactus_icon"', m.read_text())
           assert n, 'launcher icon not found'
           m.write_text(t)
           PY
 
-      - name: Build core
+      - name: Native libraries and rule files
         working-directory: src
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;25.0.8775105" > /dev/null
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/25.0.8775105"
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
-          bash buildScript/lib/assets.sh
-          ./run lib core
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME" ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          bash compile-hevtun.sh
+          mkdir -p V2rayNG/app/libs V2rayNG/app/src/main/assets
+          cp -r libs/. V2rayNG/app/libs/
+          TAG=$(git -C AndroidLibXrayLite describe --tags --abbrev=0)
+          curl -fL --retry 3 -o V2rayNG/app/libs/libv2ray.aar "https://github.com/2dust/AndroidLibXrayLite/releases/download/$TAG/libv2ray.aar"
+          for f in geoip.dat geosite.dat; do
+            curl -fL --retry 3 -o V2rayNG/app/src/main/assets/$f "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/$f"
+          done
 
       - name: Build APK
-        working-directory: src
-        run: ./gradlew app:assembleOssRelease
+        working-directory: src/V2rayNG
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod +x gradlew
+          ./gradlew assemblePlaystoreRelease
 
       - name: Sign
         env:
@@ -77,7 +87,7 @@ jobs:
             base64 -w0 ks.p12 > key/KEYSTORE_B64.txt
           fi
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          for apk in $(find src/app/build/outputs/apk -name '*.apk'); do
+          for apk in $(find src/V2rayNG/app/build/outputs/apk -name '*.apk'); do
             o=out/CactusVPN-$(basename "$apk" | grep -oE 'arm64-v8a|armeabi-v7a|x86_64|x86' || echo universal).apk
             "$BT/zipalign" -f -p 4 "$apk" "$o"
             "$BT/apksigner" sign --ks ks.p12 --ks-pass env:KEY_PASS "$o"
