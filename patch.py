@@ -140,3 +140,33 @@ imports(bar, *['androidx.compose.animation.core.' + n for n in ('RepeatMode', 'a
     'androidx.compose.foundation.layout.Column', 'androidx.compose.runtime.mutableLongStateOf',
     'androidx.compose.ui.text.style.TextDirection', 'kotlinx.coroutines.delay')
 print('UI patched')
+
+# 5) completely new home screen; the old list lives in a full screen sheet
+import shutil
+comp = UI / 'main/component'
+shutil.copy(pathlib.Path(__file__).parent / 'CactusHome.kt', comp / 'CactusHome.kt')
+screen = comp / 'MainScreen.kt'
+s = screen.read_text(encoding='utf-8')
+start = s.index('        Scaffold(\n')
+end = s.index('\n        }\n    }\n}', start) + len('\n        }')
+old = s[start:end]
+topbar = old[old.index('topBar = {\n') + 11:old.index('\n            },\n            floatingActionButton')]
+body = old[old.index('if (groups.isNotEmpty()) {'):old.index('                MainBottomBar(')].rstrip()
+body, n = re.subn(r'\.padding\(\s*start = innerPadding.*?\n\s*\)\n', '\n', body, flags=re.S)
+assert n == 1
+body = body.replace('bottom = bottomBarHeight + 8.dp', 'bottom = 24.dp')
+topbar = topbar.replace('onMenuClick = { scope.launch { drawerState.open() } },',
+    'onMenuClick = { close(); scope.launch { drawerState.open() } },')
+new = '''        CactusHome(
+            isRunning = isRunning,
+            status = displayText,
+            selectedGuid = selectedGuid,
+            onAction = onAction,
+            onMenu = { scope.launch { drawerState.open() } },
+        ) { close ->
+            Column(Modifier.fillMaxSize()) {
+''' + topbar + '\n                ' + body + '''
+            }
+        }'''
+screen.write_text(s[:start] + new + s[end:], encoding='utf-8')
+print('new home installed')
