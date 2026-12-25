@@ -170,3 +170,11 @@ new = '''        CactusHome(
         }'''
 screen.write_text(s[:start] + new + s[end:], encoding='utf-8')
 print('new home installed')
+
+# 6) every build gets a higher version, so it installs over the previous one
+import os
+run = int(os.environ.get('GITHUB_RUN_NUMBER', '1'))
+gradle = pathlib.Path('app/build.gradle.kts')
+sub(gradle, r'versionCode = (\d+)', lambda m: 'versionCode = %d' % (int(m[1]) + run))
+sub(gradle, r'versionName = "([0-9.]+)"', lambda m: 'versionName = "%s.%d"' % (m[1], run))
+print('version bumped, run', run)
