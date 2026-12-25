@@ -160,7 +160,7 @@ internal fun CactusHome(
                 }
 
                 Box(
-                    modifier = Modifier.size(270.dp).graphicsLayer { scaleX = push; scaleY = push }.clip(CircleShape)
+                    modifier = Modifier.size(236.dp).graphicsLayer { scaleX = push; scaleY = push }.clip(CircleShape)
                         .clickable(press, indication = null) { onAction(MainAction.ToggleService) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -187,7 +187,19 @@ internal fun CactusHome(
                             androidx.compose.ui.geometry.Size(r * 0.8f, r * 0.42f))
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("⏻", color = Color.White, fontSize = 56.sp)
+                        Canvas(Modifier.size(64.dp).graphicsLayer {
+                            val beat = 1f + 0.1f * kotlin.math.sin(flow * 6.2832f)
+                            scaleX = beat
+                            scaleY = beat
+                        }) {
+                            val r = size.minDimension * 0.38f
+                            listOf(15.dp.toPx() to Color.White.copy(alpha = 0.3f), 7.dp.toPx() to Color.White).forEach { (width, color) ->
+                                drawArc(color, -55f, 290f, false, Offset(center.x - r, center.y - r),
+                                    androidx.compose.ui.geometry.Size(r * 2, r * 2), style = Stroke(width, cap = StrokeCap.Round))
+                                drawLine(color, Offset(center.x, center.y - r * 1.25f), Offset(center.x, center.y - r * 0.15f),
+                                    strokeWidth = width, cap = StrokeCap.Round)
+                            }
+                        }
                         Text(if (isRunning) "قطع اتصال" else "اتصال", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         if (isRunning) Text(String.format(java.util.Locale.US, "%02d:%02d:%02d",
                             seconds / 3600, seconds / 60 % 60, seconds % 60), color = Color.White, fontSize = 15.sp)
@@ -195,7 +207,7 @@ internal fun CactusHome(
                 }
 
                 Column(rise.fillMaxWidth().glass()) {
-                    Canvas(Modifier.fillMaxWidth().height(170.dp).padding(10.dp)) {
+                    Canvas(Modifier.fillMaxWidth().height(130.dp).padding(10.dp)) {
                         val w = size.width
                         val h = size.height
                         val step = 11.dp.toPx()
@@ -248,17 +260,20 @@ internal fun CactusHome(
                     }
                     Text("تغییر ‹", color = Mint, fontWeight = FontWeight.Bold)
                 }
-                Spacer(Modifier.height(90.dp))
+                Spacer(Modifier.height(130.dp))
             }
             Row(
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).fillMaxWidth()
-                    .shadow(18.dp, RoundedCornerShape(36.dp), spotColor = Mint).glass().padding(8.dp)
+                    .shadow(18.dp, RoundedCornerShape(28.dp), spotColor = Mint).glass()
+                    .border(2.dp, Brush.linearGradient(listOf(Color.Transparent, Mint, Pink, Color.Transparent),
+                        start = Offset(flow * 1800f - 600f, 0f), end = Offset(flow * 1800f, 0f)), RoundedCornerShape(28.dp))
+                    .padding(8.dp)
             ) {
-                Action("🏠", "خانه", Modifier.weight(1f)) {}
-                Action("🌍", "سرورها", Modifier.weight(1f)) { showServers = true }
-                Action("📷", "اسکن", Modifier.weight(1f)) { onAction(MainAction.ImportQRcode) }
-                Action("🔄", "آپدیت", Modifier.weight(1f)) { onAction(MainAction.UpdateSubscriptions) }
-                Action("⚙️", "منو", Modifier.weight(1f)) { onMenu() }
+                Action("🏠", "خانه", Modifier.weight(1f), 0) {}
+                Action("🌍", "سرورها", Modifier.weight(1f), 1) { showServers = true }
+                Action("📷", "اسکن", Modifier.weight(1f), 2) { onAction(MainAction.ImportQRcode) }
+                Action("🔄", "آپدیت", Modifier.weight(1f), 3) { onAction(MainAction.UpdateSubscriptions) }
+                Action("⚙️", "منو", Modifier.weight(1f), 4) { onMenu() }
             }
         }
 
@@ -285,16 +300,31 @@ private fun Modifier.glass(): Modifier = this
 private fun StatCard(title: String, value: String, color: Color, modifier: Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, color = Muted, fontSize = 12.sp)
-        Text(value, color = color, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(value, color = color, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
     }
 }
 
 @Composable
-private fun Action(icon: String, label: String, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(28.dp)).clickable { onClick() }.padding(vertical = 8.dp),
+private fun Action(icon: String, label: String, modifier: Modifier, index: Int, onClick: () -> Unit) {
+    val t by rememberInfiniteTransition(label = "nav").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "t"
+    )
+    // each icon hops in turn, like a wave
+    val p = (t - index * 0.14f + 1f) % 1f
+    val hop = if (p < 0.3f) kotlin.math.sin(p / 0.3f * 3.1416f) else 0f
+    Column(modifier.clip(RoundedCornerShape(24.dp)).clickable { onClick() }.padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(icon, fontSize = 22.sp)
-        Text(label, color = Ink, fontSize = 11.sp)
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(38.dp)) { drawCircle(Mint.copy(alpha = 0.1f + 0.3f * hop)) }
+            Text(icon, fontSize = 22.sp, modifier = Modifier.graphicsLayer {
+                translationY = -hop * 10.dp.toPx()
+                rotationZ = kotlin.math.sin(p * 40f) * 14f * hop
+                scaleX = 1f + 0.3f * hop
+                scaleY = 1f + 0.3f * hop
+            })
+        }
+        Text(label, color = if (hop > 0.4f) Mint else Ink, fontSize = 11.sp)
     }
 }
 
